@@ -8,6 +8,7 @@ A Django application for tracking vehicle damage evaluations and diminished valu
 python -m venv venv
 source venv/bin/activate            # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env                # then fill in DJANGO_SECRET_KEY and set DJANGO_DEBUG=1
 python manage.py migrate
 python seed.py                      # optional: loads sample files, valuations and tags
 python manage.py createsuperuser    # see "Admin Site" below
@@ -103,11 +104,25 @@ How it works (`appraising/static/appraising/spa.js`):
 
 The classic server-rendered pages under `/appraisals/` are unchanged and still work without JavaScript.
 
+## Security and configuration
+Settings come from environment variables, read from a local `.env` file that git ignores. `.env.example` lists the names with no values:
+
+| Variable | Purpose |
+|---|---|
+| `DJANGO_SECRET_KEY` | Required. Generate one with `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
+| `DJANGO_DEBUG` | `1` only on your own machine. **Defaults to off**, so a missing setting never shows strangers a traceback |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames (default `localhost,127.0.0.1`) |
+| `DJANGO_HTTPS` | `1` when served over HTTPS: secure cookies, HSTS, redirect to https |
+
+Without `DJANGO_SECRET_KEY` the site refuses to start (unless `DJANGO_DEBUG=1`, where it uses a throwaway key). Adding or closing a file requires logging in (`python manage.py createsuperuser`, then the Log in link); browsing and searching stay public. Search text is limited to 100 characters, assignment dates must fall between 2000-01-01 and today, and valuations must be between $0 and $10,000,000.
+
+The project's first secret key was committed in September and is still visible in the git history. It was replaced, and the key now in use has never been committed, so the old one no longer signs anything.
+
 ## Tests
 ```bash
 python manage.py test          # add -v 2 to see every test name
 ```
-`appraising/tests.py` has 37 tests in five groups, each with a comment saying what it protects:
+`appraising/tests.py` has 49 tests in six groups, each with a comment saying what it protects:
 
 | Group | Protects |
 |---|---|
@@ -116,5 +131,6 @@ python manage.py test          # add -v 2 to see every test name
 | Form tests | `AppraisalForm` accepts good data and rejects missing fields, duplicates, over-long text, unknown statuses and future dates |
 | Relationship tests | a file's valuations through `related_name`, cascade delete, tags in both directions |
 | API tests | the JSON endpoint, pagination, detail and create, and the single-page Files URLs |
+| Security tests | settings (DEBUG off, no key fallback), login for writes, input limits, escaping, error pages |
 
 **Continuous integration:** `.github/workflows/tests.yml` runs `python manage.py test` on GitHub for every push and pull request (Python 3.13, dependencies from `requirements.txt`). The badge at the top of this README shows the latest result.

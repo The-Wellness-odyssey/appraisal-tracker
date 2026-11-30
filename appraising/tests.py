@@ -11,9 +11,17 @@ Groups:
   3. Form tests           - what AppraisalForm accepts and rejects
   4. Relationship tests   - valuations and tags reached through their relationships
   5. API tests            - the JSON endpoint and the single-page Files section
+  6. Security tests       - fixes from the security audit (settings, login, input limits)
 """
 from datetime import date, timedelta
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
@@ -120,6 +128,7 @@ class ViewTests(TestCase):
     # Makes sure "Mark File Closed" only closes a file on a POST, so following a
     # link or a browser prefetch (a GET) can never close a file by accident.
     def test_close_only_happens_on_post(self):
+        self.client.force_login(User.objects.create_user('appraiser', password='x'))
         self.client.get(reverse('close_appraisal', args=[self.a2.id]))
         self.a2.refresh_from_db()
         self.assertEqual(self.a2.status, "Open")
@@ -130,6 +139,7 @@ class ViewTests(TestCase):
 
     # Makes sure the Add Appraisal page saves a new file and sends the user back to the list.
     def test_add_page_creates_file_and_redirects(self):
+        self.client.force_login(User.objects.create_user('appraiser', password='x'))
         response = self.client.post(reverse('add'), {
             'claim_number': 'CLM-050', 'vehicle_desc': '2007 Toyota Camry LE',
             'date_assigned': '2026-11-01', 'status': 'Open', 'tags': [self.shared.id]})
@@ -359,6 +369,7 @@ class FilesSectionTests(TestCase):
     # Makes sure the Files section can create a file through the API, and that the
     # API uses the same validation as the form (a duplicate claim number is refused).
     def test_create_via_api(self):
+        self.client.force_login(User.objects.create_user('appraiser', password='x'))
         ok = self.client.post(self.api, {'claim_number': 'CLM-100', 'vehicle_desc': '2007 Toyota Camry LE',
                                          'date_assigned': '2026-11-01', 'status': 'Open'})
         self.assertEqual(ok.status_code, 201)
@@ -375,3 +386,127 @@ class FilesSectionTests(TestCase):
         for url in ('/files/', '/files/?page=2', '/files/new/', f'/files/{f.id}/'):
             self.assertContains(self.client.get(url), 'id="files-app"')
         self.assertEqual(self.client.get('/files/999/').status_code, 404)
+
+
+# ---------------------------------------------------------------------------
+# 6. Security tests: one or more for each fix from the security audit
+# ---------------------------------------------------------------------------
+
+class SettingsSecurityTests(TestCase):
+    """Imports the settings in a fresh Python process with a controlled environment,
+    so these tests see what a real server would see."""
+
+    def load_settings(self, **env):
+        base = {k: v for k, v in os.environ.items() if not k.startswith('DJANGO_')}
+        base.update(env)
+        code = ("import django, os; os.environ['DJANGO_SETTINGS_MODULE']='appraisal_tracker.settings'; "
+                "from django.conf import settings; print(settings.DEBUG, settings.SECRET_KEY[:6])")
+        root = Path(__file__).resolve().parent.parent
+        # Run from a temporary copy-free location: point _load_dotenv at nothing by hiding .env
+        return subprocess.run([sys.executable, '-c', code], cwd=root, env={**base, 'DJANGO_IGNORE_DOTENV': '1'},
+                              capture_output=True, text=True)
+
+    # Makes sure a server started with no settings in its environment has DEBUG off,
+    # so a forgotten setting can never show strangers a traceback.
+    def test_debug_defaults_to_off(self):
+        result = self.load_settings(DJANGO_SECRET_KEY='test-key-for-settings-check-1234567890')
+        self.assertEqual(result.stdout.split()[0], 'False', result.stderr)
+
+    # Makes sure the site refuses to start in production without a secret key,
+    # instead of quietly falling back to a key that is published on GitHub.
+    def test_missing_secret_key_refuses_to_start(self):
+        result = self.load_settings()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DJANGO_SECRET_KEY is not set', result.stderr)
+
+    # Makes sure no secret key value is written in settings.py any more (only the
+    # environment variable name), and that both keys from the git history are gone.
+    def test_no_secret_key_value_in_settings_file(self):
+        text = (Path(__file__).resolve().parent.parent / 'appraisal_tracker' / 'settings.py').read_text()
+        self.assertNotIn('django-insecure', text)
+        self.assertIn("os.environ.get('DJANGO_SECRET_KEY')", text)
+
+
+class AuthorisationTests(TestCase):
+    def setUp(self):
+        self.file = AppraisalFile.objects.create(claim_number="CLM-001", vehicle_desc="1998 Lexus ES300",
+                                                 date_assigned=date(2026, 9, 15))
+        self.new = {'claim_number': 'CLM-777', 'vehicle_desc': 'Stranger test',
+                    'date_assigned': '2026-11-01', 'status': 'Open'}
+
+    # Makes sure a stranger who types /appraisals/<id>/close/ can't close someone's file:
+    # they are sent to the login page and the file stays open.
+    def test_anonymous_user_cannot_close_a_file(self):
+        response = self.client.post(reverse('close_appraisal', args=[self.file.id]))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/admin/login/', response['Location'])
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.status, 'Open')
+
+    # Makes sure a stranger can't add files, either through the Add page or the JSON API.
+    def test_anonymous_user_cannot_create_files(self):
+        self.assertIn('/admin/login/', self.client.post(reverse('add'), self.new)['Location'])
+        api = self.client.post(reverse('api_appraisals'), self.new)
+        self.assertEqual(api.status_code, 401)
+        self.assertFalse(AppraisalFile.objects.filter(claim_number='CLM-777').exists())
+
+    # Makes sure the detail page only shows the close button to someone logged in.
+    def test_close_button_only_shown_when_logged_in(self):
+        url = reverse('detail', args=[self.file.id])
+        self.assertNotContains(self.client.get(url), 'Mark File Closed')
+        self.client.force_login(User.objects.create_user('appraiser', password='x'))
+        self.assertContains(self.client.get(url), 'Mark File Closed')
+
+
+class InputValidationTests(TestCase):
+    def setUp(self):
+        AppraisalFile.objects.create(claim_number="CLM-001", vehicle_desc="1998 Lexus ES300", date_assigned=date(2026, 9, 15))
+
+    # Makes sure a 50,000-character search gets a clear 400 error from the API
+    # instead of crashing the database query with a 500.
+    def test_huge_api_search_is_rejected_not_crashed(self):
+        response = self.client.get(reverse('api_appraisals'), {'q': 'a' * 50000})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('at most 100 characters', response.json()['error'])
+
+    # Makes sure the Search page handles a 50,000-character search with a message, not a crash.
+    def test_huge_search_page_query_shows_message(self):
+        response = self.client.get(reverse('search'), {'q': 'a' * 50000})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'at most 100 characters')
+
+    # Makes sure a date like the year 1200 is refused (it used to be accepted).
+    def test_ancient_dates_are_rejected(self):
+        for bad in ('1200-01-01', '1999-12-31'):
+            form = AppraisalForm(data={'claim_number': 'CLM-2', 'vehicle_desc': 'x', 'date_assigned': bad, 'status': 'Open'})
+            self.assertFalse(form.is_valid())
+            self.assertIn('date_assigned', form.errors)
+
+    # Makes sure a valuation can't be negative, absurdly large, or carry 50,000 characters of notes,
+    # whether it comes in through the admin site or any other form.
+    def test_valuation_values_are_limited(self):
+        f = AppraisalFile.objects.get()
+        for bad in ({'market_value': -50000, 'diminished_value': 0},
+                    {'market_value': 10 ** 12, 'diminished_value': 0},
+                    {'market_value': 1000, 'diminished_value': 0, 'negotiation_notes': 'x' * 50000}):
+            with self.assertRaises(ValidationError):
+                VehicleValuation(appraisal_file=f, **bad).full_clean()
+
+    # Makes sure text that looks like a script is shown as plain text on every page, never run.
+    def test_script_in_a_claim_number_is_escaped(self):
+        bad = AppraisalFile.objects.create(claim_number='<script>alert(1)</script>', vehicle_desc='x',
+                                           date_assigned=date(2026, 9, 16))
+        for url in (reverse('list'), reverse('detail', args=[bad.id]), reverse('search') + '?q=script'):
+            body = self.client.get(url).content
+            self.assertNotIn(b'<script>alert(1)</script>', body)
+            self.assertIn(b'&lt;script&gt;', body)
+
+
+class ErrorPageTests(TestCase):
+    # Makes sure a missing page shows the site's own plain 404 page (tests run with
+    # DEBUG off, like production), not Django's debug page listing every URL.
+    def test_404_page_does_not_list_urls(self):
+        response = self.client.get('/appraisals/99999/')
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, 'Page not found', status_code=404)
+        self.assertNotContains(response, 'URLconf', status_code=404)
