@@ -510,3 +510,182 @@ class ErrorPageTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertContains(response, 'Page not found', status_code=404)
         self.assertNotContains(response, 'URLconf', status_code=404)
+
+
+# ---------------------------------------------------------------------------
+# 7. Final project: own feature (edit and delete) and the planned fixes
+# ---------------------------------------------------------------------------
+
+class EditDeleteTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('appraiser', password='x')
+        self.file = AppraisalFile.objects.create(claim_number="CLM-001", vehicle_desc="1998 Lexus ES300",
+                                                 date_assigned=date(2026, 9, 15))
+        VehicleValuation.objects.create(appraisal_file=self.file, market_value=3500, diminished_value=0)
+        VehicleValuation.objects.create(appraisal_file=self.file, market_value=3700, diminished_value=200)
+        self.edit_url = reverse('edit_appraisal', args=[self.file.id])
+        self.delete_url = reverse('delete_appraisal', args=[self.file.id])
+        self.data = {'claim_number': 'CLM-001', 'vehicle_desc': '1998 Lexus ES300 (silver)',
+                     'date_assigned': '2026-09-15', 'status': 'Pending'}
+
+    # Makes sure a logged-in user can correct a file: the change is saved, they land back
+    # on the detail page, and a "Saved changes" message tells them it worked.
+    def test_edit_saves_changes_and_redirects(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.edit_url, self.data, follow=True)
+        self.assertRedirects(response, reverse('detail', args=[self.file.id]))
+        self.assertContains(response, 'Saved changes to CLM-001')
+        self.file.refresh_from_db()
+        self.assertEqual((self.file.vehicle_desc, self.file.status), ('1998 Lexus ES300 (silver)', 'Pending'))
+
+    # Makes sure the edit page opens with the file's current values filled in.
+    def test_edit_form_is_prefilled(self):
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(self.edit_url), 'value="1998 Lexus ES300"')
+
+    # Makes sure editing can't give a file another file's claim number, while keeping
+    # its own claim number is fine (the form knows it is editing, not creating).
+    def test_edit_rejects_a_claim_number_already_in_use(self):
+        AppraisalFile.objects.create(claim_number="CLM-002", vehicle_desc="Other", date_assigned=date(2026, 9, 16))
+        self.client.force_login(self.user)
+        response = self.client.post(self.edit_url, {**self.data, 'claim_number': 'CLM-002'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'already exists')
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.claim_number, 'CLM-001')
+
+    # Makes sure the delete link only shows a confirmation page, saying how many
+    # valuations go with the file, and deletes nothing until the user confirms.
+    def test_delete_asks_for_confirmation_first(self):
+        self.client.force_login(self.user)
+        response = self.client.get(self.delete_url)
+        self.assertContains(response, 'Delete CLM-001?')
+        self.assertContains(response, '2 valuations')
+        self.assertTrue(AppraisalFile.objects.filter(id=self.file.id).exists())
+
+    # Makes sure confirming deletes the file and its valuations and returns to the list with a message.
+    def test_confirmed_delete_removes_file_and_valuations(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.delete_url, follow=True)
+        self.assertRedirects(response, reverse('list'))
+        self.assertContains(response, 'Deleted CLM-001')
+        self.assertFalse(AppraisalFile.objects.filter(id=self.file.id).exists())
+        self.assertEqual(VehicleValuation.objects.count(), 0)
+
+    # Makes sure a stranger can neither edit nor delete a file by typing the URL.
+    def test_anonymous_user_cannot_edit_or_delete(self):
+        for url in (self.edit_url, self.delete_url):
+            self.assertIn('/admin/login/', self.client.post(url, self.data)['Location'])
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.vehicle_desc, '1998 Lexus ES300')
+
+    # Checks the edit and delete pages 404 for a file that doesn't exist.
+    def test_edit_and_delete_404_for_missing_file(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('edit_appraisal', args=[999])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('delete_appraisal', args=[999])).status_code, 404)
+
+    # Makes sure the detail page shows Edit and Delete only to someone logged in.
+    def test_detail_shows_edit_and_delete_only_when_logged_in(self):
+        url = reverse('detail', args=[self.file.id])
+        self.assertNotContains(self.client.get(url), self.edit_url)
+        self.client.force_login(self.user)
+        page = self.client.get(url)
+        self.assertContains(page, self.edit_url)
+        self.assertContains(page, self.delete_url)
+
+
+class AddValuationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('appraiser', password='x')
+        self.file = AppraisalFile.objects.create(claim_number="CLM-003", vehicle_desc="2009 Toyota Camry Hybrid",
+                                                 date_assigned=date(2026, 8, 10))
+        self.url = reverse('add_valuation', args=[self.file.id])
+
+    # Makes sure a valuation can be added from the detail page and shows up in the file's history.
+    def test_valuation_is_added_to_the_file(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.url, {'market_value': 6200, 'diminished_value': 1200, 'negotiation_notes': 'Post-repair'}, follow=True)
+        self.assertContains(response, 'Added a $6,200 valuation')
+        self.assertContains(response, '$6,200')
+        self.assertEqual(self.file.valuations.count(), 1)
+
+    # Makes sure a diminished value bigger than the market value is refused with a message.
+    def test_diminished_value_cannot_exceed_market_value(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.url, {'market_value': 5000, 'diminished_value': 6000})
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "can&#x27;t be more than the market value", status_code=400)
+        self.assertEqual(self.file.valuations.count(), 0)
+
+    # Makes sure a stranger can't add valuations.
+    def test_anonymous_user_cannot_add_a_valuation(self):
+        response = self.client.post(self.url, {'market_value': 5000, 'diminished_value': 0})
+        self.assertIn('/admin/login/', response['Location'])
+        self.assertEqual(self.file.valuations.count(), 0)
+
+
+class PaginationTests(TestCase):
+    def setUp(self):
+        tag = Tag.objects.create(name="Negotiated")
+        for i in range(1, 26):
+            f = AppraisalFile.objects.create(claim_number=f"CLM-{i:03d}", vehicle_desc=f"Camry {i}",
+                                             date_assigned=date(2026, 1, 1) + timedelta(days=i))
+            f.tags.add(tag)
+        self.tag = tag
+
+    # Makes sure the Appraisals list shows 20 files per page, keeps the full count, and
+    # puts the rest on page 2 (it used to put every file on one page).
+    def test_list_is_paged_twenty_at_a_time(self):
+        first = self.client.get(reverse('list'))
+        self.assertEqual(len(first.context['appraisals']), 20)
+        self.assertContains(first, '25 active files')
+        self.assertContains(first, 'Page 1 of 2')
+        self.assertEqual(len(self.client.get(reverse('list'), {'page': 2}).context['appraisals']), 5)
+
+    # Makes sure a nonsense or too-large page number still shows a page instead of an error.
+    def test_bad_page_numbers_do_not_crash(self):
+        self.assertEqual(self.client.get(reverse('list'), {'page': 'abc'}).context['appraisals'].number, 1)
+        self.assertEqual(self.client.get(reverse('list'), {'page': 99}).context['appraisals'].number, 2)
+
+    # Makes sure search results are paged too and the Next link keeps the search text.
+    def test_search_results_are_paged_and_keep_the_query(self):
+        response = self.client.get(reverse('search'), {'q': 'camry'})
+        self.assertContains(response, '25 results for')
+        self.assertContains(response, '?q=camry&amp;page=2')
+
+    # Makes sure a tag's page lists its files a page at a time with the full count.
+    def test_tag_page_is_paged(self):
+        response = self.client.get(reverse('tag_detail', args=[self.tag.id]))
+        self.assertEqual(len(response.context['files']), 20)
+        self.assertContains(response, '25 appraisal files with this tag')
+
+
+class ApiCloseTests(TestCase):
+    def setUp(self):
+        self.file = AppraisalFile.objects.create(claim_number="CLM-002", vehicle_desc="2019 Porsche Cayenne",
+                                                 date_assigned=date(2026, 10, 2))
+        self.url = reverse('api_close_appraisal', args=[self.file.id])
+
+    # Makes sure the Files section's close button works for a logged-in user and the
+    # API answers with the file's new status.
+    def test_logged_in_user_can_close_through_the_api(self):
+        self.client.force_login(User.objects.create_user('appraiser', password='x'))
+        response = self.client.post(self.url)
+        self.assertEqual(response.json()['status'], 'Closed')
+
+    # Makes sure the close API refuses strangers (401) and anything but POST (405).
+    def test_close_api_refuses_strangers_and_gets(self):
+        self.assertEqual(self.client.post(self.url).status_code, 401)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.status, 'Open')
+
+
+class HomePageTests(TestCase):
+    # Makes sure the home page tells a first-time visitor what is in the app and links to the newest files.
+    def test_home_shows_counts_and_newest_files(self):
+        f = AppraisalFile.objects.create(claim_number="CLM-001", vehicle_desc="1998 Lexus ES300", date_assigned=date(2026, 9, 15))
+        response = self.client.get(reverse('home'))
+        self.assertContains(response, '1</strong> active file')
+        self.assertContains(response, reverse('detail', args=[f.id]))
