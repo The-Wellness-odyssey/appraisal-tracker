@@ -7,7 +7,13 @@ django.setup()
 
 from appraising.models import AppraisalFile, VehicleValuation, Tag
 
-def run_seed():
+def run_seed(reset=False):
+    # Seeding replaces everything, so refuse to run on a database that already has
+    # data unless --reset was given (protects real files from an accidental run).
+    if AppraisalFile.objects.exists() and not reset:
+        print(f"The database already has {AppraisalFile.objects.count()} appraisal files. "
+              "Seeding would delete them. Run 'python seed.py --reset' if you really want that.")
+        return
     AppraisalFile.objects.all().delete()
     VehicleValuation.objects.all().delete()
     Tag.objects.all().delete()
@@ -61,4 +67,5 @@ def run_seed():
           f"{AppraisalFile.objects.count()} AppraisalFiles and {VehicleValuation.objects.count()} VehicleValuations.")
 
 if __name__ == '__main__':
-    run_seed()
+    import sys
+    run_seed(reset='--reset' in sys.argv)

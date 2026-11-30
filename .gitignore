@@ -1,4 +1,19 @@
-venv/
+# Python
 __pycache__/
-db.sqlite3
+*.py[cod]
+venv/
+.venv/
+
+# Local settings and data (never commit these)
 .env
+db.sqlite3
+db.sqlite3-journal
+
+# Django collectstatic output
+staticfiles/
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
