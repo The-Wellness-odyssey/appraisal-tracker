@@ -1,0 +1,7 @@
+{% extends 'appraising/layout.html' %}
+
+{% block content %}
+    <h1>Page not found</h1>
+    <p>There's nothing at this address. It may have been a mistyped link, or the file may have been removed.</p>
+    <p><a href="{% url 'list' %}">Go to the appraisal list</a></p>
+{% endblock %}
