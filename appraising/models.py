@@ -1,4 +1,9 @@
+from django.core.validators import MaxLengthValidator, MaxValueValidator
 from django.db import models
+
+# Highest dollar value a valuation can hold. Stops typos (an extra few zeros) and values
+# that would overflow a 32-bit integer column on databases like PostgreSQL.
+MAX_DOLLARS = 10_000_000
 
 
 class Tag(models.Model):
@@ -33,9 +38,11 @@ class AppraisalFile(models.Model):
 class VehicleValuation(models.Model):
     # The related_name 'valuations' allows us to call appraisal.valuations.all() in the template
     appraisal_file = models.ForeignKey(AppraisalFile, on_delete=models.CASCADE, related_name='valuations')
-    market_value = models.IntegerField()
-    diminished_value = models.IntegerField()
-    negotiation_notes = models.TextField(blank=True)
+    # Dollar amounts can't be negative or absurdly large
+    market_value = models.PositiveIntegerField(validators=[MaxValueValidator(MAX_DOLLARS)])
+    diminished_value = models.PositiveIntegerField(validators=[MaxValueValidator(MAX_DOLLARS)])
+    # Notes are capped so one valuation can't hold 50,000+ characters
+    negotiation_notes = models.TextField(blank=True, max_length=2000, validators=[MaxLengthValidator(2000)])
 
     def __str__(self):
         return f"Valuation for {self.appraisal_file.claim_number}"

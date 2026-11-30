@@ -6,7 +6,7 @@
 
     <!-- Without JavaScript this form falls back to the server-rendered Search page -->
     <form id="lookup-form" action="{% url 'search' %}" method="GET" data-api="{% url 'api_appraisals' %}" class="lookup-form">
-        <input type="search" name="q" id="lookup-q" placeholder="Claim number or vehicle, e.g. camry" aria-label="Search text">
+        <input type="search" name="q" id="lookup-q" maxlength="100" placeholder="Claim number or vehicle, e.g. camry" aria-label="Search text">
         <select name="status" id="lookup-status" aria-label="Status">
             <option value="">Any status</option>
             {% for value, label in status_choices %}

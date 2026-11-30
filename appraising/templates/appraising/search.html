@@ -3,11 +3,12 @@
 {% block content %}
     <h1>Search Appraisals</h1>
     <form method="GET" action="{% url 'search' %}" class="search-form">
-        <input type="text" name="q" value="{{ q }}" placeholder="Claim number or vehicle, e.g. Lexus">
+        <input type="text" name="q" value="{{ q }}" maxlength="100" placeholder="Claim number or vehicle, e.g. Lexus">
         <button type="submit">Search</button>
     </form>
+    {% if error %}<p class="field-error">{{ error }}</p>{% endif %}
 
-    {% if q %}
+    {% if q and not error %}
         <h2>{{ result_count }} result{{ result_count|pluralize }} for "{{ q }}"</h2>
         <ul>
             {% for app in results %}
