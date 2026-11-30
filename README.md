@@ -1,136 +1,128 @@
 # Vehicle Appraisal Tracker
 [![Tests](https://github.com/The-Wellness-odyssey/appraisal-tracker/actions/workflows/tests.yml/badge.svg)](https://github.com/The-Wellness-odyssey/appraisal-tracker/actions/workflows/tests.yml)
 
-A Django application for tracking vehicle damage evaluations and diminished value assessments.
+A Django web app for keeping track of vehicle damage appraisal files: the claim, the vehicle, its status, and every market value and diminished value estimate made on it. It is built for an independent appraiser or a small law office handling auto claims, as a replacement for a spreadsheet and an email folder.
 
-## Getting Started
+![A file's detail page with its valuations and the Edit and Delete buttons](docs/screenshots/detail.png)
+
+## What it does
+* **Appraisal files**: list (20 per page), detail, add, edit, delete (with a confirmation page) and close.
+* **Valuations**: every file keeps a history of market value and diminished value estimates; add one from the file's page.
+* **Tags** such as Total Loss, Diminished Value and Negotiated, shared by many files.
+* **Search** by claim number or vehicle, plus the top five valuations by market value, and a Statistics page.
+* **Quick Browse** (`/files/`): the same files in a single-page section that never reloads, with working back button and shareable URLs.
+* **Live Lookup** (`/lookup/`): search-as-you-type against the JSON API.
+* Works on a phone: the nav collapses into a Menu button and every page fits a 390 px screen.
+
+## Run it from a clean clone
+You need Python 3.12 or newer.
+
 ```bash
+git clone https://github.com/The-Wellness-odyssey/appraisal-tracker.git
+cd appraisal-tracker
 python -m venv venv
-source venv/bin/activate            # Windows: venv\Scripts\activate
+source venv/bin/activate              # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env                # then fill in DJANGO_SECRET_KEY and set DJANGO_DEBUG=1
+
+cp .env.example .env                  # Windows: copy .env.example .env
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+Open `.env` and paste the printed key after `DJANGO_SECRET_KEY=`, and set `DJANGO_DEBUG=1` (on your own machine only). Then:
+
+```bash
 python manage.py migrate
-python seed.py                      # optional: loads sample files, valuations and tags
-python manage.py createsuperuser    # see "Admin Site" below
+python seed.py                        # sample data: 25 files, 27 valuations, 4 tags
+python manage.py createsuperuser      # your own login; choose any username and password
 python manage.py runserver
 ```
-Then open http://127.0.0.1:8000/ for the site and http://127.0.0.1:8000/admin/ for the admin.
+Open http://127.0.0.1:8000/. Browsing and searching work without logging in; adding, editing, deleting, closing and adding valuations need the **Log in** link (the admin is at `/admin/`).
 
-## Security & State
-* **CSRF Token:** The `{% csrf_token %}` tag is included in the Django forms to generate a hidden, cryptographic token validated by the server upon submission. This prevents Cross-Site Request Forgery attacks, ensuring malicious sites cannot submit fake appraisal assignments on behalf of an authenticated user.
-* **Sessions:** Django Sessions are used to store a user's "Recently Viewed Appraisals" list. When navigating between the main list and detail pages, the session persists the viewing history across page reloads without requiring a database, allowing the user to easily jump back to active files.
+`seed.py` replaces all data, so it refuses to run on a database that already has files. Use `python seed.py --reset` if you really mean it.
 
-## Relationships
-* **One-to-many (last week):** each `AppraisalFile` has many `VehicleValuation` rows (`related_name='valuations'`).
-* **Many-to-many (this week):** I added a `Tag` model and a `tags = ManyToManyField(Tag, related_name='appraisal_files')` field on `AppraisalFile`.
+No username or password is stored in this repository, and `.env` and `db.sqlite3` are ignored by git.
 
-**Why a Tag (many-to-many) instead of a third one-to-many model:** in appraisal work the same label applies to many claims at once ("Total Loss", "Diminished Value", "Structural Repair", "Negotiated"), and one claim often needs more than one label. A ForeignKey would only allow one category per file. A many-to-many lets a file carry several tags and lets a tag be shared by any number of files, which matches how the files are actually sorted.
-
-The tag page (`/tags/<id>/`) lists its files through the related name: `{% for app in tag.appraisal_files.all %}`.
-
-## Migration
-The new migration is `appraising/migrations/0002_tag_appraisalfile_tags.py`. It creates the `Tag` table and the join table that links tags to appraisal files.
-
-`makemigrations` did **not** ask for a default. A `ManyToManyField` adds no column to the existing `appraising_appraisalfile` table; Django stores the links in a separate join table, so the existing rows had nothing to fill in. They simply start with no tags.
-
-## Queries
-* **Search page (`/search/`):** a search box that filters with `vehicle_desc__icontains` or `claim_number__icontains`, so "lexus" finds "1998 Lexus ES300".
-* **Top five:** the same page shows the five highest valuations using `order_by('-market_value')[:5]`.
-* **Counts:** counts are computed in the views with `.count()` (active files on the list page, valuations on a detail page, files on a tag page, results on the search page).
-* **404s:** every detail view (`detail`, `tag_detail`, and the close action) uses `get_object_or_404`.
-
-## Admin Site
-All three models (`AppraisalFile`, `VehicleValuation`, `Tag`) are registered in `appraising/admin.py`. `AppraisalFile` is customised with `list_display`, `list_filter` (status, priority, tag), `search_fields`, a date drill-down, a tag picker, and inline valuations.
-
-**Making your own superuser:** no admin account or password is stored in this repository, and the database (`db.sqlite3`) is ignored by git. After cloning, run:
-```bash
-python manage.py migrate
-python manage.py createsuperuser
+## Models and how they relate
 ```
-Django will prompt for a username, email and password of your choosing. Log in at `/admin/` with those.
-
-## Client-side JavaScript
-All JavaScript lives in `appraising/static/appraising/app.js`, loaded once from `layout.html` with `<script src="{% static 'appraising/app.js' %}" defer>`. There is no JavaScript inside any template (the old inline `onclick` on the close button was moved into this file).
-
-| Interaction | Page | What it does |
+Tag  >---------<  AppraisalFile  ----------<  VehicleValuation
+     many-to-many                 one-to-many
+     (related_name='appraisal_files')         (related_name='valuations')
+```
+| Model | Fields | Relationship |
 |---|---|---|
-| Live filter | Appraisals list | A filter box (created by JS) hides rows that don't match the typed claim number, vehicle or status, and updates a "Showing X of Y files" counter, with no page reload. |
-| Show / hide notes | Appraisal detail | Each valuation's notes start collapsed behind a "Show notes" button (created by JS); clicking toggles them. |
-| Client-side validation | Add Appraisal | On submit, empty required fields or values over the model's `max_length` get a red outline and an inline warning; the submit is cancelled until they are fixed. |
-| Confirm before closing | Appraisal detail | "Mark File Closed" asks for confirmation; Cancel stops the POST and the file stays open. |
+| `AppraisalFile` | claim_number (unique), vehicle_desc, date_assigned, is_priority, status (Open / Pending / Settled / Closed) | has many valuations; has many tags |
+| `VehicleValuation` | market_value, diminished_value (0 to $10,000,000), negotiation_notes (up to 2,000 characters) | belongs to one file (`ForeignKey`, deleted with its file) |
+| `Tag` | name (unique) | shared by many files (`ManyToManyField` on `AppraisalFile`) |
 
-**Without JavaScript the app still works the same way it did before:** the list shows every file, notes are visible, the form posts to Django (which still validates it, including the unique claim number), and the close button closes the file directly.
+Where a user sees them: a file's page lists its valuations through `appraisal.valuations.all`, and a tag's page lists every file with that tag through `tag.appraisal_files`.
+
+**Why a Tag (many-to-many):** in appraisal work the same label applies to many claims at once, and one claim often needs more than one label. A ForeignKey would only allow one category per file. Adding the many-to-many did not make `makemigrations` ask for a default, because it adds a separate join table rather than a column on existing rows.
+
+## My own feature: editing and deleting files
+Before this, a typo in a claim number or vehicle could only be fixed in the admin site, and a duplicate file could not be removed from the app at all.
+
+* **Edit** (`/appraisals/<id>/edit/`) opens the same form as Add with the file's current values filled in. It uses the same validation, so a claim number already used by another file is refused, while keeping a file's own claim number is fine.
+* **Delete** (`/appraisals/<id>/delete/`) never deletes on the first click. It shows a confirmation page that names the file, says how many valuations will be deleted with it, and suggests closing the file instead if the claim is only finished. Only the "Yes, delete it" button (a POST) deletes.
+* Both need a login, show a message after saving or deleting ("Saved changes to CLM-003", "Deleted CLM-003 and its valuations"), and return 404 for a file that doesn't exist.
+
+![The delete confirmation page](docs/screenshots/delete-confirmation.png)
+
+Also new in the final week: adding a valuation from a file's page (a diminished value bigger than the market value is refused), pagination on the list, tag and search pages, closing a file from Quick Browse, a home page with counts, and the phone layout.
+
+## Pages and routes
+| URL | Page |
+|---|---|
+| `/` | Home: counts and newest files |
+| `/appraisals/` | Active files, 20 per page, with a live filter for the page |
+| `/appraisals/<id>/` | One file, its tags and valuations |
+| `/appraisals/add/` | Add a file (login) |
+| `/appraisals/<id>/edit/`, `/delete/`, `/close/`, `/valuations/add/` | Edit, delete, close a file, add a valuation (login) |
+| `/search/?q=` | Search by claim or vehicle, plus top five valuations |
+| `/tags/`, `/tags/<id>/` | Tags and the files that use each one |
+| `/stats/` | Open files and total diminished value |
+| `/files/`, `/files/<id>/`, `/files/new/` | Quick Browse, the single-page section |
+| `/lookup/` | Live Lookup |
+| `/api/appraisals/` | JSON API (below) |
 
 ## JSON API
-`GET /api/appraisals/` (view: `api_appraisals` in `appraising/views.py`) returns real rows from the database as JSON through `JsonResponse`, not a template.
+`GET /api/appraisals/` returns `{"query": {...}, "count": N, "total": N, "page": N, "num_pages": N, "has_next": bool, "has_previous": bool, "results": [...]}`, where each result is a dictionary with the claim number, vehicle, status, priority flag, date assigned, tag names, valuation count, top market value and links.
 
-| Parameter | What it filters | Example |
-|---|---|---|
-| `q` | claim number or vehicle description, case-insensitive (`__icontains`) | `/api/appraisals/?q=camry` |
-| `status` | exact status: Open, Pending, Settled or Closed | `/api/appraisals/?status=Open` |
-| `limit` | how many rows, 1 to 50 (default 20) | `/api/appraisals/?limit=2` |
+| Parameter | Filters |
+|---|---|
+| `q` | claim number or vehicle, case-insensitive (`__icontains`), at most 100 characters |
+| `status` | Open, Pending, Settled or Closed |
+| `limit`, `page` | page size (1 to 50, default 20) and page number; the slicing happens in the Django view |
 
-The response is `{"query": {...}, "count": N, "results": [ {...}, ... ]}`. Each result is a dictionary with the claim number, vehicle, status, priority flag, date assigned, tag names, valuation count, top market value and a link to the detail page.
+No matches return `200` with an empty `results` list. Bad parameters return `400` with `{"error": "..."}`. `GET /api/appraisals/<id>/` returns one file with its valuations; `POST /api/appraisals/` creates a file and `POST /api/appraisals/<id>/close/` closes one (both need a login and the CSRF token, and answer `401` otherwise).
 
-* **No matches** returns `200` with `"count": 0, "results": []`, which is still valid JSON.
-* **Bad parameters** (`limit=abc`, `status=Lost`) return `400` with `{"error": "..."}` instead of an HTML error page.
+## Front end
+All JavaScript is in `appraising/static/appraising/` (`app.js`, `lookup.js`, `spa.js`), loaded from `layout.html`; no template contains inline script. Everything still works without JavaScript except Quick Browse and Live Lookup, which point to the classic pages instead.
 
-## Live Lookup page
-`/lookup/` calls the API with `fetch()` from `appraising/static/appraising/lookup.js` and builds the result cards with `createElement`, with no page reload. It searches as you type (after a 300 ms pause), when the status dropdown changes, or when Search is pressed. It shows "Loading..." while waiting, an empty-state message when nothing matches, and a plain-English error from `.catch()` if the server is down, answers with an error, or sends invalid JSON. Without JavaScript, the same form submits to the server-rendered `/search/` page.
+* **app.js:** live filter on the list page, show/hide valuation notes, form warnings before submit (Django still validates), a confirm step before closing, and the phone Menu button.
+* **lookup.js:** fetches the API as you type, with Loading, empty and error states. The last search is saved in localStorage (`appraisalTracker.lastLookup`, just the search text and status filter, so nothing private) and restored after a reload.
+* **spa.js (Quick Browse):** list, detail and create views switch without reloading. Links call `history.pushState`, the back button fires `popstate` and the same `render()` reads the URL, and Django serves the same shell for every `/files/` URL so any of them can be opened directly. Views fade in through CSS classes, and focus moves to the new heading.
 
-## localStorage
-The Live Lookup page saves the **last search** under the key `appraisalTracker.lastLookup`, as `{"q": "camry", "status": "Pending"}`. When the page is reloaded or revisited, the box and dropdown are filled back in and the search runs again, so an appraiser working one claim doesn't have to retype it.
-
-**Why it's safe to store:** it is only the text the user typed and a status filter. No passwords, session tokens, or client details are saved, and the appraisal data itself is always fetched fresh from the server. localStorage stays in that one browser and is never sent to the server. If storage is blocked or the saved value is unreadable, the page simply starts with an empty search.
-
-## Single-page Files section
-The **Files** link in the nav (`/files/`) is a single-page version of the Appraisals section. It has three views that switch without a page reload:
-
-| View | URL | Data from |
-|---|---|---|
-| List, 10 per page | `/files/` and `/files/?page=2` | `GET /api/appraisals/?limit=10&page=2` |
-| One file | `/files/<id>/` | `GET /api/appraisals/<id>/` |
-| Create form | `/files/new/` | `POST /api/appraisals/` (validated by the same `AppraisalForm`) |
-
-How it works (`appraising/static/appraising/spa.js`):
-* **One shell, three URLs.** Django serves the same template (`files_app.html`) for every `/files/` URL, so any of them can be loaded directly, bookmarked or shared. A missing file id still gets a real 404 from Django.
-* **Links** inside the section are real `<a href>` links marked `data-spa-link`. A click is intercepted, `history.pushState()` changes the URL, and `render()` fetches JSON and shows the matching `<section>`. Ctrl/Cmd-click still opens a new tab.
-* **Back and Forward** fire `popstate`; the handler calls the same `render()`, which reads the URL and shows that view. Scroll position is saved on each history entry and put back on Back.
-* **Pagination** is done in the Django view: it counts the matches and slices only that page's rows out of the query (`[start:start + limit]`, which becomes `LIMIT/OFFSET` in SQL).
-* **Transition:** views fade and slide in through the `.spa-view` / `.is-active` CSS classes; `prefers-reduced-motion` turns it off.
-* **Loading and errors:** a status bar shows "Loading..." during each fetch, and a "Try again" `<button>` if the request fails.
-* **Keyboard:** everything clickable is a link or `<button>`, and focus moves to the new view's heading after each change.
-* After saving a new file, the URL is **replaced** rather than pushed, so Back from the new file goes to the list instead of an already-submitted form.
-
-The classic server-rendered pages under `/appraisals/` are unchanged and still work without JavaScript.
+![The phone layout](docs/screenshots/phone-list.png)
 
 ## Security and configuration
-Settings come from environment variables, read from a local `.env` file that git ignores. `.env.example` lists the names with no values:
+Settings come from environment variables, read from `.env` (ignored by git); `.env.example` lists the names with no values.
 
 | Variable | Purpose |
 |---|---|
-| `DJANGO_SECRET_KEY` | Required. Generate one with `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
-| `DJANGO_DEBUG` | `1` only on your own machine. **Defaults to off**, so a missing setting never shows strangers a traceback |
+| `DJANGO_SECRET_KEY` | Required. Without it the site refuses to start (unless `DJANGO_DEBUG=1`, where it uses a throwaway key) |
+| `DJANGO_DEBUG` | `1` only on your own machine. Defaults to off, so a missing setting never shows strangers a traceback |
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames (default `localhost,127.0.0.1`) |
 | `DJANGO_HTTPS` | `1` when served over HTTPS: secure cookies, HSTS, redirect to https |
 
-Without `DJANGO_SECRET_KEY` the site refuses to start (unless `DJANGO_DEBUG=1`, where it uses a throwaway key). Adding or closing a file requires logging in (`python manage.py createsuperuser`, then the Log in link); browsing and searching stay public. Search text is limited to 100 characters, assignment dates must fall between 2000-01-01 and today, and valuations must be between $0 and $10,000,000.
-
-The project's first secret key was committed in September and is still visible in the git history. It was replaced, and the key now in use has never been committed, so the old one no longer signs anything.
+Every POST form has `{% csrf_token %}`, all queries go through the ORM, and templates never use `|safe`. Changing data needs a login. The project's first secret key was committed in September and is still visible in the git history; it has been replaced, and the key in use has never been committed.
 
 ## Tests
 ```bash
 python manage.py test          # add -v 2 to see every test name
 ```
-`appraising/tests.py` has 49 tests in six groups, each with a comment saying what it protects:
+`appraising/tests.py` has 67 tests, each with a comment saying what it protects: models, views, forms, relationships, the API and Quick Browse, security fixes, and the final-week features (edit, delete, valuations, pagination). GitHub Actions (`.github/workflows/tests.yml`) runs them on every push and pull request; the badge at the top shows the latest result.
 
-| Group | Protects |
-|---|---|
-| Model tests | how files, tags and valuations print (`__str__`), new-file defaults, unique claim numbers, tag order |
-| View tests | list, detail, stats, search, tag and add pages; 404s for missing ids; closing a file only on POST |
-| Form tests | `AppraisalForm` accepts good data and rejects missing fields, duplicates, over-long text, unknown statuses and future dates |
-| Relationship tests | a file's valuations through `related_name`, cascade delete, tags in both directions |
-| API tests | the JSON endpoint, pagination, detail and create, and the single-page Files URLs |
-| Security tests | settings (DEBUG off, no key fallback), login for writes, input limits, escaping, error pages |
-
-**Continuous integration:** `.github/workflows/tests.yml` runs `python manage.py test` on GitHub for every push and pull request (Python 3.13, dependencies from `requirements.txt`). The badge at the top of this README shows the latest result.
+## Known limitations
+* With `DJANGO_DEBUG` off, `runserver` does not serve the CSS and JavaScript; a real deployment needs `collectstatic` and a static file server (for example WhiteNoise). Keep `DJANGO_DEBUG=1` for local use.
+* Files belong to the whole office, not to individual users: any logged-in user can edit or delete any file.
+* Quick Browse can close files but not edit or delete them; it links to the full page for that.
+* Searches use `LIKE '%text%'`, which reads the whole table; fine for thousands of files, slow for millions.
