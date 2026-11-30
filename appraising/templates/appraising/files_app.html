@@ -7,7 +7,8 @@
   shows one of the <section> views below. No whole HTML pages are fetched.
 -->
 <div id="files-app" class="files-app"
-     data-api="{% url 'api_appraisals' %}" data-base="{% url 'spa_list' %}">
+     data-api="{% url 'api_appraisals' %}" data-base="{% url 'spa_list' %}"
+     data-logged-in="{% if user.is_authenticated %}yes{% else %}no{% endif %}">
 
     <noscript>
         <p class="field-error">This section needs JavaScript. The <a href="{% url 'list' %}">classic Appraisals pages</a> work without it.</p>
@@ -37,7 +38,11 @@
         <dl id="detail-facts" class="spa-facts"></dl>
         <h2 id="detail-valuations-heading">Valuations</h2>
         <ul id="detail-valuations" class="spa-valuations"></ul>
-        <p class="spa-note">To close this file, use the <a id="detail-classic" href="{% url 'list' %}">full file page</a>.</p>
+        <div class="file-actions">
+            <button type="button" id="detail-close" hidden>Mark File Closed</button>
+            <a id="detail-classic" href="{% url 'list' %}">Full page (edit, delete, add a valuation)</a>
+        </div>
+        <p id="detail-action-message" class="spa-note" role="status"></p>
     </section>
 
     <!-- View 3: create form. Without JavaScript it posts to the classic Add view. -->

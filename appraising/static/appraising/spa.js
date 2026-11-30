@@ -350,6 +350,12 @@
         app.querySelector('#detail-heading').textContent = `${file.claim_number} - ${file.vehicle}`;
         app.querySelector('#detail-back').href = lastListUrl;
         app.querySelector('#detail-classic').href = file.detail_url;
+        app.querySelector('#detail-action-message').textContent = '';
+        // The close button only appears for a logged-in user on a file that is still open
+        const closeButton = app.querySelector('#detail-close');
+        closeButton.hidden = !(app.dataset.loggedIn === 'yes' && file.status !== 'Closed');
+        closeButton.dataset.id = file.id;
+        closeButton.dataset.claim = file.claim_number;
 
         const facts = [
             ['Status', file.status],
@@ -436,6 +442,38 @@
     }
 
     /*
+     * onCloseClick
+     * Triggered: clicking "Mark File Closed" in the detail view.
+     * Changes:   asks for confirmation, POSTs to /api/appraisals/<id>/close/ with the CSRF
+     *            token, then re-renders the detail view from the server's answer so the
+     *            status reads Closed. Cancel leaves everything as it was.
+     */
+    function onCloseClick(event) {
+        const button = event.currentTarget;
+        if (!window.confirm(`Close ${button.dataset.claim}? It will drop off the Active Appraisals list.`)) return;
+        const message = app.querySelector('#detail-action-message');
+        button.disabled = true;
+        message.textContent = 'Closing...';
+
+        fetch(`${API}${button.dataset.id}/close/`, {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'X-CSRFToken': app.querySelector('[name=csrfmiddlewaretoken]').value,
+            },
+        })
+            .then((response) => {
+                if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+                return response.json();
+            })
+            .then(() => render({ scrollY: window.scrollY }))
+            .catch((error) => {
+                message.textContent = `Couldn't close the file. ${error instanceof TypeError ? "The server couldn't be reached." : error.message}`;
+            })
+            .finally(() => { button.disabled = false; });
+    }
+
+    /*
      * showFormErrors
      * Triggered: by onCreateSubmit() when Django says the form is invalid.
      * Changes:   outlines each bad field with .has-error, inserts its message under it,
@@ -478,6 +516,7 @@
     document.addEventListener('click', onLinkClick);
     window.addEventListener('popstate', onPopState);
     app.querySelector('#spa-create-form').addEventListener('submit', onCreateSubmit);
+    app.querySelector('#detail-close').addEventListener('click', onCloseClick);
 
     // Give the entry we landed on a state object too, so Back to it has a scroll value
     history.replaceState({ scrollY: 0 }, '');

@@ -3,7 +3,7 @@ from datetime import date
 from django import forms
 from django.utils import timezone
 
-from .models import AppraisalFile
+from .models import AppraisalFile, VehicleValuation
 
 # Earliest assignment date accepted; anything older is a typo (year 1200 used to be accepted)
 EARLIEST_ASSIGNMENT = date(2000, 1, 1)
@@ -36,3 +36,25 @@ class AppraisalForm(forms.ModelForm):
         if assigned < EARLIEST_ASSIGNMENT:
             raise forms.ValidationError(f"The assignment date can't be before {EARLIEST_ASSIGNMENT:%B %d, %Y}.")
         return assigned
+
+
+class ValuationForm(forms.ModelForm):
+    """A new valuation on a file's detail page. Limits (0 to $10,000,000, notes up to
+    2,000 characters) come from the model's validators."""
+    class Meta:
+        model = VehicleValuation
+        fields = ['market_value', 'diminished_value', 'negotiation_notes']
+        labels = {'market_value': 'Market value ($)', 'diminished_value': 'Diminished value ($)', 'negotiation_notes': 'Notes'}
+        widgets = {
+            'market_value': forms.NumberInput(attrs={'min': 0, 'max': 10_000_000, 'step': 1}),
+            'diminished_value': forms.NumberInput(attrs={'min': 0, 'max': 10_000_000, 'step': 1}),
+            'negotiation_notes': forms.Textarea(attrs={'rows': 3, 'maxlength': 2000}),
+        }
+
+    def clean(self):
+        cleaned = super().clean()
+        market, diminished = cleaned.get('market_value'), cleaned.get('diminished_value')
+        # A car can't lose more value than it is worth
+        if market is not None and diminished is not None and diminished > market:
+            self.add_error('diminished_value', "Diminished value can't be more than the market value.")
+        return cleaned

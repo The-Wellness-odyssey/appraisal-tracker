@@ -1,0 +1,23 @@
+{% extends 'appraising/layout.html' %}
+{% load humanize %}
+
+{% block content %}
+    <h1>Delete {{ appraisal.claim_number }}?</h1>
+    <div class="danger-box">
+        <p><strong>{{ appraisal.claim_number }} - {{ appraisal.vehicle_desc }}</strong></p>
+        {% if valuation_count %}
+            <p>This also deletes its <strong>{{ valuation_count }} valuation{{ valuation_count|pluralize }}</strong>.
+               Deleting can't be undone.</p>
+        {% else %}
+            <p>This file has no valuations. Deleting can't be undone.</p>
+        {% endif %}
+        {% if appraisal.status != 'Closed' %}
+            <p>If the claim is finished, <a href="{% url 'detail' appraisal.id %}">closing the file</a> keeps its history instead.</p>
+        {% endif %}
+    </div>
+    <form action="{% url 'delete_appraisal' appraisal.id %}" method="POST" class="form-actions">
+        {% csrf_token %}
+        <button type="submit" class="button-danger">Yes, delete it</button>
+        <a href="{% url 'detail' appraisal.id %}">No, keep it</a>
+    </form>
+{% endblock %}

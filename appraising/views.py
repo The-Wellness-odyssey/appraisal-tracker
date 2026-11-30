@@ -1,30 +1,49 @@
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db.models import Count, Max, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from .models import AppraisalFile, VehicleValuation, Tag
-from .forms import AppraisalForm
+from .forms import AppraisalForm, ValuationForm
 
 # Longest search text accepted. Real claim numbers and vehicle names are far shorter;
 # without a cap, a 50,000-character search crashed the database query with a 500 error.
 MAX_SEARCH_LENGTH = 100
 
+# Rows per page on the classic list, tag and search pages. With 50,000 files the
+# unpaginated list built a 9.3 MB page in 1.4 seconds; paging keeps every page small.
+PAGE_SIZE = 20
+
+def paginate(request, queryset):
+    """One page of a queryset; the database only fetches PAGE_SIZE rows (LIMIT/OFFSET).
+    get_page() turns a missing or bad ?page= into page 1 and a too-big one into the last page."""
+    return Paginator(queryset, PAGE_SIZE).get_page(request.GET.get('page'))
+
 def home(request):
-    return render(request, 'appraising/home.html')
+    # A short overview so a first-time visitor sees what is in the app
+    return render(request, 'appraising/home.html', {
+        'open_count': AppraisalFile.objects.filter(status='Open').count(),
+        'active_count': AppraisalFile.objects.exclude(status='Closed').count(),
+        'valuation_count': VehicleValuation.objects.count(),
+        'newest': AppraisalFile.objects.order_by('-date_assigned', '-id')[:5],
+    })
 
 def list_appraisals(request):
     # REQUIRED QUERY: Not just .all(). This filters out closed files and orders by date.
     # Returns a QuerySet of active files, newest first.
-    active_appraisals = AppraisalFile.objects.exclude(status='Closed').order_by('-date_assigned')
+    active_appraisals = AppraisalFile.objects.exclude(status='Closed').order_by('-date_assigned', '-id')
+    page = paginate(request, active_appraisals)
 
     recently_viewed_ids = request.session.get('recently_viewed', [])
     recently_viewed = AppraisalFile.objects.filter(id__in=recently_viewed_ids)
 
     return render(request, 'appraising/list.html', {
-        'appraisals': active_appraisals,
+        'appraisals': page,
+        'page_obj': page,
         'recently_viewed': recently_viewed,
-        'active_count': active_appraisals.count(),
+        'active_count': page.paginator.count,   # Paginator runs .count() on the queryset
     })
 
 def detail(request, id):
@@ -37,10 +56,59 @@ def detail(request, id):
         recently_viewed.insert(0, id)
         request.session['recently_viewed'] = recently_viewed[:5]
 
-    return render(request, 'appraising/detail.html', {
+    return render(request, 'appraising/detail.html', detail_context(appraisal))
+
+def detail_context(appraisal, valuation_form=None):
+    """Everything detail.html needs; shared by the detail page and the add-valuation form."""
+    return {
+        'appraisal': appraisal,
+        'valuation_count': appraisal.valuations.count(),
+        'valuation_form': valuation_form or ValuationForm(),
+    }
+
+@login_required
+def edit_appraisal(request, id):
+    """Edit an existing file with the same form (and validation) as Add."""
+    appraisal = get_object_or_404(AppraisalFile, id=id)
+    if request.method == 'POST':
+        form = AppraisalForm(request.POST, instance=appraisal)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f"Saved changes to {appraisal.claim_number}.")
+            return redirect(reverse('detail', args=[appraisal.id]))
+    else:
+        form = AppraisalForm(instance=appraisal)
+    return render(request, 'appraising/edit.html', {'form': form, 'appraisal': appraisal})
+
+@login_required
+def delete_appraisal(request, id):
+    """GET shows a confirmation page (with how many valuations go with it); only a POST deletes."""
+    appraisal = get_object_or_404(AppraisalFile, id=id)
+    if request.method == 'POST':
+        claim = appraisal.claim_number
+        appraisal.delete()   # its valuations are deleted too (on_delete=CASCADE)
+        messages.success(request, f"Deleted {claim} and its valuations.")
+        return redirect(reverse('list'))
+    return render(request, 'appraising/confirm_delete.html', {
         'appraisal': appraisal,
         'valuation_count': appraisal.valuations.count(),
     })
+
+@login_required
+def add_valuation(request, id):
+    """Add a valuation to a file from its detail page."""
+    appraisal = get_object_or_404(AppraisalFile, id=id)
+    if request.method != 'POST':
+        return redirect(reverse('detail', args=[id]))
+    form = ValuationForm(request.POST)
+    if form.is_valid():
+        valuation = form.save(commit=False)
+        valuation.appraisal_file = appraisal
+        valuation.save()
+        messages.success(request, f"Added a ${valuation.market_value:,} valuation.")
+        return redirect(reverse('detail', args=[id]) + '#valuations')
+    # Show the detail page again with the errors next to the fields
+    return render(request, 'appraising/detail.html', detail_context(appraisal, form), status=400)
 
 @login_required
 def add_appraisal(request):
@@ -48,7 +116,8 @@ def add_appraisal(request):
         form = AppraisalForm(request.POST)
         if form.is_valid():
             # Writes the new row, and its tag links, to the database
-            form.save()
+            new_file = form.save()
+            messages.success(request, f"Added {new_file.claim_number}.")
             return redirect(reverse('list'))
     else:
         form = AppraisalForm()
@@ -63,6 +132,7 @@ def close_appraisal(request, id):
         appraisal = get_object_or_404(AppraisalFile, id=id)
         appraisal.status = 'Closed'
         appraisal.save()
+        messages.success(request, f"Closed {appraisal.claim_number}.")
     return redirect(reverse('detail', args=[id]))
 
 def stats(request):
@@ -86,11 +156,13 @@ def search(request):
     # Top five valuations, highest market value first
     top_five = VehicleValuation.objects.select_related('appraisal_file').order_by('-market_value')[:5]
 
+    page = paginate(request, results)
     return render(request, 'appraising/search.html', {
         'q': q,
         'error': error,
-        'results': results,
-        'result_count': results.count(),
+        'results': page,
+        'page_obj': page,
+        'result_count': page.paginator.count,
         'top_five': top_five,
     })
 
@@ -101,10 +173,13 @@ def tag_list(request):
 
 def tag_detail(request, id):
     tag = get_object_or_404(Tag, id=id)
-    # The template lists the files through the related_name: tag.appraisal_files.all
+    # Files reached through the related_name 'appraisal_files', one page at a time
+    page = paginate(request, tag.appraisal_files.order_by('-date_assigned', '-id'))
     return render(request, 'appraising/tag_detail.html', {
         'tag': tag,
-        'file_count': tag.appraisal_files.count(),
+        'files': page,
+        'page_obj': page,
+        'file_count': page.paginator.count,
     })
 
 
@@ -235,3 +310,15 @@ def files_app(request, id=None):
     if id is not None:
         get_object_or_404(AppraisalFile, id=id)
     return render(request, 'appraising/files_app.html', {'form': AppraisalForm()})
+
+def api_close_appraisal(request, id):
+    """POST /api/appraisals/<id>/close/ - used by the Files section's "Mark File Closed" button.
+    401 if not logged in, 405 for anything but POST; returns the updated file."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST only'}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Log in to close files.'}, status=401)
+    appraisal = get_object_or_404(AppraisalFile, id=id)
+    appraisal.status = 'Closed'
+    appraisal.save()
+    return JsonResponse(serialize_file(annotated_files().get(id=id)))

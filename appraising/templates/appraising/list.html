@@ -17,6 +17,7 @@
             <li>No active appraisals currently logged in the database.</li>
         {% endfor %}
     </ul>
+    {% include 'appraising/_pager.html' %}
 
     {% if recently_viewed %}
         <hr>
