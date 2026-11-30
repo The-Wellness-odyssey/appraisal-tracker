@@ -1,9 +1,14 @@
+from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Max, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from .models import AppraisalFile, VehicleValuation, Tag
 from .forms import AppraisalForm
+
+# Longest search text accepted. Real claim numbers and vehicle names are far shorter;
+# without a cap, a 50,000-character search crashed the database query with a 500 error.
+MAX_SEARCH_LENGTH = 100
 
 def home(request):
     return render(request, 'appraising/home.html')
@@ -37,6 +42,7 @@ def detail(request, id):
         'valuation_count': appraisal.valuations.count(),
     })
 
+@login_required
 def add_appraisal(request):
     if request.method == 'POST':
         form = AppraisalForm(request.POST)
@@ -50,7 +56,9 @@ def add_appraisal(request):
     return render(request, 'appraising/add.html', {'form': form})
 
 # REQUIRED CUSTOM ACTION: Mark an appraisal as closed
+@login_required
 def close_appraisal(request, id):
+    # Only a logged-in user can close a file, and only with a POST
     if request.method == 'POST':
         appraisal = get_object_or_404(AppraisalFile, id=id)
         appraisal.status = 'Closed'
@@ -66,7 +74,11 @@ def search(request):
     """Search box (__icontains) plus a "top five by market value" list."""
     q = request.GET.get('q', '').strip()
     results = AppraisalFile.objects.none()
-    if q:
+    error = ''
+    if len(q) > MAX_SEARCH_LENGTH:
+        error = f"Search text can be at most {MAX_SEARCH_LENGTH} characters."
+        q = q[:MAX_SEARCH_LENGTH]
+    elif q:
         # Case-insensitive match on the vehicle description OR the claim number
         results = (AppraisalFile.objects.filter(vehicle_desc__icontains=q)
                    | AppraisalFile.objects.filter(claim_number__icontains=q)).distinct().order_by('claim_number')
@@ -76,6 +88,7 @@ def search(request):
 
     return render(request, 'appraising/search.html', {
         'q': q,
+        'error': error,
         'results': results,
         'result_count': results.count(),
         'top_five': top_five,
@@ -143,6 +156,8 @@ def api_appraisals(request):
 
     q = request.GET.get('q', '').strip()
     status = request.GET.get('status', '').strip()
+    if len(q) > MAX_SEARCH_LENGTH:
+        return JsonResponse({'error': f'q can be at most {MAX_SEARCH_LENGTH} characters'}, status=400)
     valid_statuses = [value for value, _ in AppraisalFile._meta.get_field('status').choices]
 
     # Bad parameters get a JSON error with status 400, not an HTML error page
@@ -186,7 +201,10 @@ def api_appraisals(request):
 
 def api_create_appraisal(request):
     """POST /api/appraisals/ - validate with the same AppraisalForm as the classic Add page.
-    201 with the new file on success, 400 with field errors otherwise."""
+    201 with the new file on success, 400 with field errors otherwise,
+    401 if nobody is logged in (creating files is not open to strangers)."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'errors': {'__all__': ['Log in to add appraisal files.']}}, status=401)
     form = AppraisalForm(request.POST)
     if not form.is_valid():
         return JsonResponse({'errors': {field: [e['message'] for e in errs]

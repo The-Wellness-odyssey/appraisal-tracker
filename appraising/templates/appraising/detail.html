@@ -30,12 +30,14 @@
 
     <hr>
     <!-- REQUIRED CUSTOM ACTION -->
-    {% if appraisal.status != 'Closed' %}
+    {% if appraisal.status != 'Closed' and user.is_authenticated %}
     <form action="{% url 'close_appraisal' appraisal.id %}" method="POST" class="inline-form"
           data-confirm="Close {{ appraisal.claim_number }}? It will drop off the Active Appraisals list.">
         {% csrf_token %}
         <button type="submit">Mark File Closed</button>
     </form>
+    {% elif appraisal.status != 'Closed' %}
+    <p><a href="{% url 'admin:login' %}?next={{ request.path|urlencode }}">Log in</a> to close this file.</p>
     {% endif %}
     
     <br><br>

@@ -419,7 +419,8 @@
                     // replace, not push: Back from the new file should go to where the
                     // user was before the form, not to an empty form they already sent
                     navigate(data.spa_url, { replace: true });
-                } else if (response.status === 400) {
+                } else if (response.status === 400 || response.status === 401) {
+                    // 400: Django's field errors. 401: not logged in, so the message says to log in
                     showFormErrors(data.errors);
                 } else {
                     throw new Error(`The server answered ${response.status}.`);

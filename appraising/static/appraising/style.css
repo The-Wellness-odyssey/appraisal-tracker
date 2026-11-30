@@ -322,3 +322,19 @@ select:focus-visible {
 .spa-view h1:focus {
     outline: none;
 }
+
+/* ---- Log in / Log out in the nav ---- */
+.nav-account {
+    float: right;
+    color: #fff;
+}
+
+.link-button {
+    background: none;
+    border: none;
+    color: #fff;
+    text-decoration: underline;
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+}
