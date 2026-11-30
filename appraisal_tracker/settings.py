@@ -20,13 +20,54 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# Rotate the old key out and pull from the environment to keep it off GitHub.
-# If the environment variable isn't set, it uses an insecure default for local testing.
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-new-rotated-key-do-not-commit')
+from django.core.exceptions import ImproperlyConfigured
 
-DEBUG = True
 
-ALLOWED_HOSTS = []
+def _load_dotenv(path):
+    """Read KEY=value lines from a local .env file into os.environ (without overwriting
+    anything already set). .env is in .gitignore; .env.example shows the names."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+if not os.environ.get('DJANGO_IGNORE_DOTENV'):   # the settings tests switch this off
+    _load_dotenv(BASE_DIR / '.env')
+
+# DEBUG is off unless the environment explicitly turns it on, so a forgotten
+# setting fails safe: strangers get a plain error page, never a traceback.
+DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() in ('1', 'true', 'yes')
+
+# The secret key only ever comes from the environment. There is deliberately no
+# fallback string here: any fallback committed to a public repo is a known key.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if DEBUG:
+        # Local development only: a throwaway key that changes on every restart
+        from django.core.management.utils import get_random_secret_key
+        SECRET_KEY = get_random_secret_key()
+    else:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY is not set. Copy .env.example to .env and fill it in.')
+
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
+
+# Login for actions that change data (adding or closing a file) uses the admin login page
+LOGIN_URL = 'admin:login'
+
+# When the site is served over HTTPS, send cookies only over HTTPS and tell browsers to
+# stay on HTTPS. Off by default so `runserver` on plain http://127.0.0.1 still works.
+if os.environ.get('DJANGO_HTTPS', 'False').lower() in ('1', 'true', 'yes'):
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30   # 30 days
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 
 
 # Application definition
@@ -56,7 +97,7 @@ ROOT_URLCONF = 'appraisal_tracker.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
