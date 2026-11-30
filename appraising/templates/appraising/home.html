@@ -2,5 +2,18 @@
 
 {% block content %}
     <h1>Vehicle Appraisal Log</h1>
-    <p>Welcome to the internal damage evaluation and tracking system.</p>
+    <p>Track vehicle damage appraisal files: each claim, its vehicle and status, and every market value and
+       diminished value estimate made on it.</p>
+    <p><strong>{{ active_count }}</strong> active file{{ active_count|pluralize }}
+       ({{ open_count }} open) and <strong>{{ valuation_count }}</strong> valuation{{ valuation_count|pluralize }} on record.</p>
+
+    <h2>Newest files</h2>
+    <ul>
+        {% for app in newest %}
+            <li><a href="{% url 'detail' app.id %}">{{ app.claim_number }} - {{ app.vehicle_desc }}</a> | {{ app.status }}</li>
+        {% empty %}
+            <li>No files yet. {% if user.is_authenticated %}<a href="{% url 'add' %}">Add the first one</a>.{% else %}Run <code>python seed.py</code> to load sample data.{% endif %}</li>
+        {% endfor %}
+    </ul>
+    <p><a href="{% url 'list' %}" class="button-link">See all active files</a></p>
 {% endblock %}

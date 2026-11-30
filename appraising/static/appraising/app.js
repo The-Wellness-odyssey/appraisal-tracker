@@ -38,7 +38,7 @@ function setUpListFilter() {
     const input = document.createElement('input');
     input.type = 'search';
     input.id = 'live-filter';
-    input.placeholder = 'Filter by claim, vehicle or status...';
+    input.placeholder = 'Filter this page by claim, vehicle or status...';
     input.setAttribute('aria-label', 'Filter appraisals');
 
     const counter = document.createElement('p');
@@ -74,7 +74,7 @@ function applyFilter(text, rows, counter, noMatch) {
         if (matches) shown += 1;
     });
 
-    counter.textContent = `Showing ${shown} of ${rows.length} file${rows.length === 1 ? '' : 's'}`;
+    counter.textContent = `Showing ${shown} of ${rows.length} file${rows.length === 1 ? '' : 's'} on this page`;
     noMatch.textContent = `No files match "${text.trim()}".`;
     noMatch.classList.toggle('is-hidden', shown > 0);
 }
@@ -246,6 +246,37 @@ function confirmSubmit(event, form) {
 }
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// 5. Phone menu
+// ---------------------------------------------------------------------------
+
+/*
+ * setUpNavToggle
+ * Triggered: once, when the script runs (every page).
+ * Changes:   shows the "Menu" button and adds .js-nav, which lets the CSS collapse the
+ *            links at phone width. Without JavaScript the links simply stay visible.
+ */
+function setUpNavToggle() {
+    const nav = document.querySelector('#site-nav');
+    const button = document.querySelector('#nav-toggle');
+    if (!nav || !button) return;
+    nav.classList.add('js-nav');
+    button.hidden = false;
+    button.addEventListener('click', () => toggleNav(nav, button));
+}
+
+/*
+ * toggleNav
+ * Triggered: clicking the "Menu" button.
+ * Changes:   flips .is-open on the nav (showing or hiding the links) and keeps
+ *            aria-expanded and the button text in step.
+ */
+function toggleNav(nav, button) {
+    const open = nav.classList.toggle('is-open');
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Close' : 'Menu';
+}
+
 // Start-up: each setUp function checks for its own elements and exits quietly
 // on pages where they do not exist.
 // ---------------------------------------------------------------------------
@@ -253,3 +284,4 @@ setUpListFilter();
 setUpNotesToggles();
 setUpFormValidation();
 setUpConfirmations();
+setUpNavToggle();

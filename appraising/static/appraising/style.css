@@ -5,16 +5,62 @@ body {
     background-color: #f4f4f4;
 }
 
-nav {
+/* ---- Site header ---- */
+.site-nav {
     background-color: #333;
-    padding: 1rem;
+    padding: 0.75rem 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
 }
 
-nav a {
+.site-nav a {
     color: white;
     text-decoration: none;
-    margin-right: 15px;
     font-weight: bold;
+}
+
+.nav-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.brand {
+    font-size: 1.1rem;
+    letter-spacing: 0.02em;
+}
+
+.nav-links {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+}
+
+.nav-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.nav-secondary a {
+    font-weight: normal;
+    color: #ddd;
+}
+
+.nav-toggle {
+    display: none;   /* desktop: links always visible */
+    background: none;
+    border: 1px solid #aaa;
+    color: #fff;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font: inherit;
+    cursor: pointer;
 }
 
 main {
@@ -325,8 +371,10 @@ select:focus-visible {
 
 /* ---- Log in / Log out in the nav ---- */
 .nav-account {
-    float: right;
-    color: #fff;
+    color: #ddd;
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
 }
 
 .link-button {
@@ -337,4 +385,145 @@ select:focus-visible {
     cursor: pointer;
     font: inherit;
     padding: 0;
+}
+
+
+/* ---- Messages, actions and forms (final project) ---- */
+.messages {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 12px;
+}
+
+.message {
+    padding: 8px 12px;
+    border-radius: 4px;
+    background-color: #e7f4ea;
+    border-left: 4px solid #2e7d32;
+    color: #1b5e20;
+}
+
+.file-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.button-danger {
+    background-color: #b52b27;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.danger-box {
+    border: 1px solid #e0b4b4;
+    background-color: #fdf0f0;
+    border-radius: 4px;
+    padding: 4px 14px;
+    margin-bottom: 14px;
+}
+
+.add-valuation {
+    margin: 10px 0;
+}
+
+.add-valuation summary {
+    cursor: pointer;
+    font-weight: bold;
+    color: #24456b;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+form input[type="text"],
+form input[type="number"],
+form input[type="date"],
+form select,
+form textarea {
+    max-width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    padding: 4px 6px;
+}
+
+form textarea {
+    width: 100%;
+}
+
+/* ---- Phone width ---- */
+@media (max-width: 640px) {
+    main {
+        padding: 14px 16px;
+    }
+
+    h1 {
+        font-size: 1.5rem;
+    }
+
+    .nav-top {
+        width: 100%;
+    }
+
+    .nav-links,
+    .nav-group {
+        flex-direction: column;
+        align-items: flex-start;
+        width: 100%;
+    }
+
+    .site-nav.js-nav .nav-toggle {
+        display: inline-block;
+    }
+
+    /* app.js adds .js-nav so the menu only collapses when the button can open it */
+    .site-nav.js-nav .nav-links {
+        display: none;
+    }
+
+    .site-nav.js-nav.is-open .nav-links {
+        display: flex;
+    }
+
+    .search-form input,
+    .filter-box input,
+    .lookup-form input {
+        width: 100%;
+        box-sizing: border-box;
+        margin-bottom: 6px;
+    }
+
+    form input[type="text"],
+    form input[type="number"],
+    form input[type="date"],
+    form select {
+        width: 100%;
+    }
+
+    .spa-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .spa-facts {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Plain buttons in the file actions row match the Edit link */
+.file-actions button:not(.button-danger) {
+    background-color: #24456b;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font: inherit;
+    cursor: pointer;
 }

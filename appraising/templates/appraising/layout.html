@@ -3,6 +3,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Vehicle Appraisal Tracker</title>
     <link rel="stylesheet" href="{% static 'appraising/style.css' %}">
     <script src="{% static 'appraising/app.js' %}" defer></script>
@@ -10,28 +11,45 @@
     <script src="{% static 'appraising/spa.js' %}" defer></script>
 </head>
 <body>
-    <nav>
-        <a href="{% url 'home' %}">Home</a>
-        <a href="{% url 'list' %}">Appraisals</a>
-        <a href="{% url 'spa_list' %}">Files</a>
-        <a href="{% url 'add' %}">Add Appraisal</a>
-        <a href="{% url 'search' %}">Search</a>
-        <a href="{% url 'lookup' %}">Live Lookup</a>
-        <a href="{% url 'tag_list' %}">Tags</a>
-        <a href="{% url 'stats' %}">Statistics</a>
-        <span class="nav-account">
-            {% if user.is_authenticated %}
-                {{ user.get_username }}
-                <form action="{% url 'admin:logout' %}" method="POST" class="inline-form">
-                    {% csrf_token %}
-                    <button type="submit" class="link-button">Log out</button>
-                </form>
-            {% else %}
-                <a href="{% url 'admin:login' %}?next={{ request.path|urlencode }}">Log in</a>
-            {% endif %}
-        </span>
+    <nav id="site-nav" class="site-nav">
+        <div class="nav-top">
+            <a href="{% url 'home' %}" class="brand">Appraisal Tracker</a>
+            <!-- Shown only at phone width, and only once JavaScript is running (app.js) -->
+            <button type="button" id="nav-toggle" class="nav-toggle" aria-expanded="false" aria-controls="nav-links" hidden>Menu</button>
+        </div>
+        <div id="nav-links" class="nav-links">
+            <div class="nav-group">
+                <a href="{% url 'list' %}">Appraisals</a>
+                <a href="{% url 'add' %}">Add</a>
+                <a href="{% url 'search' %}">Search</a>
+                <a href="{% url 'tag_list' %}">Tags</a>
+                <a href="{% url 'stats' %}">Statistics</a>
+            </div>
+            <div class="nav-group nav-secondary">
+                <a href="{% url 'spa_list' %}" title="The same files, browsed without page reloads">Quick Browse</a>
+                <a href="{% url 'lookup' %}">Live Lookup</a>
+                <span class="nav-account">
+                    {% if user.is_authenticated %}
+                        <span class="nav-user">{{ user.get_username }}</span>
+                        <form action="{% url 'admin:logout' %}" method="POST" class="inline-form">
+                            {% csrf_token %}
+                            <button type="submit" class="link-button">Log out</button>
+                        </form>
+                    {% else %}
+                        <a href="{% url 'admin:login' %}?next={{ request.path|urlencode }}">Log in</a>
+                    {% endif %}
+                </span>
+            </div>
+        </div>
     </nav>
     <main>
+        {% if messages %}
+            <ul class="messages" role="status">
+                {% for message in messages %}
+                    <li class="message message-{{ message.tags }}">{{ message }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
         {% block content %}
         {% endblock %}
     </main>
