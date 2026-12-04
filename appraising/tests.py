@@ -689,3 +689,13 @@ class HomePageTests(TestCase):
         response = self.client.get(reverse('home'))
         self.assertContains(response, '1</strong> active file')
         self.assertContains(response, reverse('detail', args=[f.id]))
+
+
+class NavTests(TestCase):
+    # Makes sure staff users get an Admin link in the nav (so the admin site can be found
+    # without reading the README) and visitors don't.
+    def test_admin_link_only_for_staff(self):
+        admin_url = reverse('admin:index')
+        self.assertNotContains(self.client.get(reverse('home')), f'href="{admin_url}"')
+        self.client.force_login(User.objects.create_user('staffer', password='x', is_staff=True))
+        self.assertContains(self.client.get(reverse('home')), f'href="{admin_url}"')

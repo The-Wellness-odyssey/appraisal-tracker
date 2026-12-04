@@ -30,6 +30,7 @@
                 <a href="{% url 'lookup' %}">Live Lookup</a>
                 <span class="nav-account">
                     {% if user.is_authenticated %}
+                        {% if user.is_staff %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
                         <span class="nav-user">{{ user.get_username }}</span>
                         <form action="{% url 'admin:logout' %}" method="POST" class="inline-form">
                             {% csrf_token %}

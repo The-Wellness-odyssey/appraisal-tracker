@@ -299,7 +299,8 @@
 
         const prev = app.querySelector('#pager-prev');
         const next = app.querySelector('#pager-next');
-        prev.href = data.page - 1 === 1 ? BASE : `${BASE}?page=${data.page - 1}`;
+        // Page 1 links back to the plain /files/ URL; there is no page 0
+        prev.href = data.page <= 2 ? BASE : `${BASE}?page=${data.page - 1}`;
         next.href = `${BASE}?page=${data.page + 1}`;
         prev.classList.toggle('is-hidden', !data.has_previous);
         next.classList.toggle('is-hidden', !data.has_next);
